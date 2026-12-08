@@ -4,6 +4,9 @@ Private file storage for [Pooch](https://github.com/kevinkaske/pooch) apps, in a
 
 - **Private:** files can only be reached through links that expire, made by your app for someone it has checked.
   Nothing in the bucket is public.
+- **Permanent links:** a link to a file on your app that never expires and keeps the bucket private: each time someone
+  opens it, your app checks it and redirects to a fresh link that expires in minutes. Stop sharing a file and its link
+  stops working.
 - **Write-once:** every write asks the storage service to refuse it if a file is already stored under the key, so a
   stored file can never be replaced: not by your code, and not by a reused upload link.
 - **Direct browser uploads:** the browser sends the file straight to the bucket, through a link that accepts one file,
@@ -95,6 +98,7 @@ $config['s3'] = array(
 	'bucket' => env('S3_BUCKET'),
 	'access_key' => env('S3_ACCESS_KEY'),
 	'secret_key' => env('S3_SECRET_KEY'),
+	'link_secret' => env('S3_LINK_SECRET'), // only for permanent links
 );
 ```
 
@@ -105,6 +109,7 @@ S3_ENDPOINT=https://0123456789abcdef.r2.cloudflarestorage.com
 S3_BUCKET=my-app-files
 S3_ACCESS_KEY=...
 S3_SECRET_KEY="..."
+S3_LINK_SECRET=...   # for permanent links: php -r 'echo bin2hex(random_bytes(32));'
 ```
 
 For Amazon S3, the endpoint is `https://s3.<region>.amazonaws.com`.
@@ -122,11 +127,13 @@ All settings, with their defaults:
 | `max_upload_bytes` | `10485760` (10 MB) | Largest browser upload. At most 5 GiB. |
 | `allowed_types` | PNG, JPEG, GIF, WebP and PDF | Content types browsers may upload. `'image/*'` allows every image type. |
 | `timeout` | `120` | Seconds to wait for the storage service on server-side requests. |
+| `link_secret` | `''` | Signs permanent links; at least 32 characters. Needed only for permanent links. Changing it breaks every permanent link, so keep it when you change the access keys. |
+| `permanent_path` | `/files/shared` | The path on your app that permanent links point at. |
 
 ### 3. A files page (optional)
 
 `setup/` has a complete example: signed-in users upload files from the browser, see their own files, open or download
-them through expiring links, and delete them.
+them through expiring links, share them through permanent links, and delete them.
 
 1. Copy `setup/20260101000000_create_files.php` into your `migrations/` folder, give it a current timestamp, and run
    `vendor/bin/phinx migrate`.
@@ -134,6 +141,8 @@ them through expiring links, and delete them.
    `setup/public/assets/js/pooch_s3_upload.js` to `public/assets/js/`.
 3. In the controller, change `fileOwner()` to return your signed-in user's id (it reads `$_SESSION['user_id']`).
 4. Your layout needs `<?php echo csrfMetaTag(); ?>` in its `<head>`. New Pooch apps have it.
+5. For sharing, set `link_secret`. Optionally add `'/files/shared'` to `$config['sessionless_paths']`, so people
+   opening a shared link don't get a session cookie.
 
 | Route | |
 | --- | --- |
@@ -141,7 +150,10 @@ them through expiring links, and delete them.
 | `POST /files/prepare` (`type`, `size`) | Approves one upload and returns its link, as JSON. |
 | `POST /files/confirm` (`token`, `filename`) | Checks that the upload arrived and records it. |
 | `GET /files/download/ID` | Redirects to a 5-minute link. Add `?view=1` to open images and PDFs in the browser. |
-| `POST /files/delete/ID` | Deletes the file from the bucket and the table. |
+| `POST /files/share/ID` | Makes a permanent link to the file and shows it on the files page. |
+| `POST /files/unshare/ID` | The permanent link stops working. Sharing again makes a new link. |
+| `GET /files/shared/TOKEN` | Where permanent links go. No sign-in needed: redirects to a 5-minute link while the file is shared. |
+| `POST /files/delete/ID` | Deletes the file from the bucket and the table, which also ends its permanent link. |
 
 ## Use it
 
@@ -163,6 +175,44 @@ Check that the visitor may see the file *before* making the link: anyone who has
 | `filename` | The name the browser saves the file as. |
 | `inline` | `true` to show the file in the browser instead of downloading it. Only works when `type` is an image, PDF, audio or video type; anything else still downloads. |
 | `type` | The file's content type, for `inline`. |
+
+### Permanent links
+
+A permanent link points at your app, not the bucket, so the file stays private and you decide on every visit whether
+the link still works. It never expires.
+
+```php
+$url = $this->storage()->permanentLink($file['storage_key'], array('filename' => $file['filename']));
+// https://app.example.com/files/shared/eyJrIjoi...
+```
+
+It takes the same `filename`, `inline` and `type` options as `link()`, and needs `link_secret`. Each call makes a new
+link, and every one keeps working until you refuse it.
+
+Your app answers `permanent_path`. The simplest action redirects any valid link:
+
+```php
+//GET /files/shared/TOKEN
+function shared(){
+	$url = $this->storage()->openPermanentLink((string)$this->id); // a fresh link that expires, or null
+	if($url === null){
+		$this->notFound();
+		return;
+	}
+	$this->redirect($url, true);
+}
+```
+
+A link like that works for as long as the file exists. To be able to stop sharing one file, store its token
+(`permanentToken()` makes one, and `permanentUrl($token)` turns it into the link) and only redirect while it's still
+stored, as the example controller does with `readPermanentLink()`:
+
+```php
+$shared = $this->storage()->readPermanentLink($token); // array('key' => ..., 'options' => ...), or null
+```
+
+`readPermanentLink()` checks the token's signature before anything else, so made-up links are refused without a
+database query. Changing `link_secret` breaks every permanent link at once.
 
 ### Browser uploads
 
@@ -202,6 +252,9 @@ $storage->delete($file->key);
 | Method | |
 | --- | --- |
 | `link($key, $options)` | A download link that expires. |
+| `permanentLink($key, $options)` | A link on your app that never expires. |
+| `permanentToken($key, $options)` / `permanentUrl($token)` | A permanent link's token, and its URL. |
+| `readPermanentLink($token)` / `openPermanentLink($token)` | What a permanent link points at, or a fresh expiring link to it; `null` if the token isn't valid. |
 | `prepareUpload($type, $size, $owner)` | An `Upload`: a one-time upload link and its token. |
 | `confirmUpload($token, $owner)` | The uploaded `StoredFile`, once it has arrived. |
 | `put($bytes, $type, $key = null)` | Stores bytes. Throws `AlreadyExists` if `$key` is taken. |
@@ -222,6 +275,10 @@ rather than showing them to visitors.
   signature.
 - **Links are like passwords until they expire.** Anyone who has one can use it. Keep `link_ttl` short, make links only
   after checking who's asking, and don't log them or put them in pages that are cached or shared.
+- **Permanent links are passwords that don't expire.** Anyone who has one can open the file until you stop sharing it,
+  so only make them for files meant to be shared. They're signed with `link_secret` and carry 72 random bits, so they
+  can't be guessed or changed to point at another file. The bucket never sees them: your app checks each one when it's
+  opened, then hands out a link that expires in `link_ttl` seconds.
 - **Writes never replace a file.** Every PUT sends `If-None-Match: *`, so the storage service refuses it (HTTP 412) when
   the key holds a file. `put()` and `putFile()` throw `AlreadyExists`; a reused upload link fails.
 - **Upload links accept only what was approved.** The file's size, content type and `If-None-Match` are signed into the

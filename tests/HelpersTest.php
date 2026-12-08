@@ -49,6 +49,10 @@ final class HelpersTest extends TestCase
 			['max_upload_bytes' => 6 * 1024 * 1024 * 1024],
 			['allowed_types' => ['text/html; charset=utf-8']],
 			['allowed_types' => ['*']],
+			['link_secret' => 'too short'],
+			['permanent_path' => 'files/shared'],
+			['permanent_path' => '/files/shared/'],
+			['permanent_path' => '/files/../x'],
 		];
 		foreach ($bad as $change) {
 			try {

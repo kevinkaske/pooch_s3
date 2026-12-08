@@ -18,6 +18,19 @@
 				<td><?php echo h($file['created_at']); ?> UTC</td>
 				<td>
 					<a href="/files/download/<?php echo (int)$file['id']; ?>">Download</a>
+					<?php if($file['share_url'] === null){ ?>
+						<form method="post" action="/files/share/<?php echo (int)$file['id']; ?>" style="display:inline">
+							<?php echo csrfField(); ?>
+							<button type="submit">Share</button>
+						</form>
+					<?php }else{ ?>
+						<input type="text" readonly size="40" aria-label="Permanent link to <?php echo h($file['filename']); ?>"
+							value="<?php echo h($file['share_url']); ?>">
+						<form method="post" action="/files/unshare/<?php echo (int)$file['id']; ?>" style="display:inline">
+							<?php echo csrfField(); ?>
+							<button type="submit">Stop sharing</button>
+						</form>
+					<?php } ?>
 					<form method="post" action="/files/delete/<?php echo (int)$file['id']; ?>" style="display:inline">
 						<?php echo csrfField(); ?>
 						<button type="submit">Delete</button>

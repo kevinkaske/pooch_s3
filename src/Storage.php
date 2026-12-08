@@ -10,6 +10,8 @@ use InvalidArgumentException;
  * Private file storage in an Amazon S3 or Cloudflare R2 bucket.
  *
  * - Files are only reachable through links that expire (link()), so the bucket stays private.
+ *   A permanent link (permanentLink()) points at your app, which checks it and redirects to a
+ *   fresh link that expires.
  * - Every write is write-once: it sends If-None-Match: *, so the storage service refuses it if
  *   anything is already stored under the key. Nothing this library does replaces a file.
  * - Browsers upload straight to the bucket (prepareUpload(), then confirmUpload()), through a
@@ -49,7 +51,7 @@ final class Storage
 	/** @return array<string,mixed> the settings in use, without the secret key */
 	public function settings(): array
 	{
-		return array_diff_key($this->settings, ['secret_key' => true]);
+		return array_diff_key($this->settings, ['secret_key' => true, 'link_secret' => true]);
 	}
 
 	/** A new key nobody can guess, under the prefix. */
@@ -86,6 +88,78 @@ final class Storage
 			$query['response-content-type'] = $type;
 		}
 		return $this->signer->presign('GET', $this->objectUrl($key), $query, [], $ttl, $this->now());
+	}
+
+	// Permanent links
+
+	/**
+	 * A link to the file on your app that never expires: <address><permanent_path>/<token>.
+	 * Your app's action for that path passes the token to openPermanentLink() and redirects to
+	 * the short-lived link it returns, so the bucket stays private. Each call makes a new token.
+	 * Takes the same filename, inline and type options as link(). Needs link_secret.
+	 */
+	public function permanentLink(string $key, array $options = []): string
+	{
+		return $this->permanentUrl($this->permanentToken($key, $options));
+	}
+
+	/** Just the token of a new permanent link, to store or build your own URL with. */
+	public function permanentToken(string $key, array $options = []): string
+	{
+		Keys::check($key, $this->settings['prefix']);
+		$data = ['k' => $key, 'n' => self::base64url(random_bytes(9))];
+		if (isset($options['filename']) && (string) $options['filename'] !== '') {
+			$data['f'] = (string) $options['filename'];
+		}
+		if (isset($options['type']) && (string) $options['type'] !== '') {
+			$data['t'] = strtolower((string) $options['type']);
+		}
+		if (!empty($options['inline'])) {
+			$data['i'] = 1;
+		}
+		return $this->sign($data, $this->permanentKey());
+	}
+
+	/** The URL of a permanent link's token, on the app's address when Pooch's getAddress() is available. */
+	public function permanentUrl(string $token): string
+	{
+		$address = function_exists('getAddress') ? (string) getAddress() : '';
+		return $address.$this->settings['permanent_path'].'/'.$token;
+	}
+
+	/**
+	 * What a permanent link's token points at, or null when it isn't a valid token. Use this
+	 * to check the file is still shared before calling link() yourself.
+	 *
+	 * @return array{key:string,options:array{filename?:string,type?:string,inline?:bool}}|null
+	 */
+	public function readPermanentLink(string $token): ?array
+	{
+		$data = $this->verify($token, $this->permanentKey());
+		if ($data === null || !is_string($data['k'] ?? null) || !is_string($data['n'] ?? null) || !$this->keyIsValid($data['k'])) {
+			return null;
+		}
+		$options = [];
+		if (is_string($data['f'] ?? null)) {
+			$options['filename'] = $data['f'];
+		}
+		if (is_string($data['t'] ?? null)) {
+			$options['type'] = $data['t'];
+		}
+		if (($data['i'] ?? 0) === 1) {
+			$options['inline'] = true;
+		}
+		return ['key' => $data['k'], 'options' => $options];
+	}
+
+	/**
+	 * A fresh short-lived link (link_ttl) for a permanent link's token, or null when the token
+	 * isn't valid. Doesn't check that the file still exists.
+	 */
+	public function openPermanentLink(string $token): ?string
+	{
+		$shared = $this->readPermanentLink($token);
+		return $shared === null ? null : $this->link($shared['key'], $shared['options']);
 	}
 
 	// Browser uploads
@@ -344,39 +418,62 @@ final class Storage
 	/** @param array{k:string,t:string,s:int,o:string,e:int} $data */
 	private function makeToken(array $data): string
 	{
-		$payload = self::base64url(json_encode($data, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-		return $payload.'.'.self::base64url(hash_hmac('sha256', $payload, $this->tokenKey(), true));
+		return $this->sign($data, $this->tokenKey());
 	}
 
 	/** @return array{k:string,t:string,s:int,o:string,e:int}|null */
 	private function readToken(string $token): ?array
 	{
+		$data = $this->verify($token, $this->tokenKey());
+		$valid = is_array($data) && is_string($data['k'] ?? null) && is_string($data['t'] ?? null)
+			&& is_int($data['s'] ?? null) && is_string($data['o'] ?? null) && is_int($data['e'] ?? null);
+		return $valid && $this->keyIsValid($data['k']) ? $data : null;
+	}
+
+	/** base64url(JSON).base64url(HMAC-SHA256) */
+	private function sign(array $data, string $key): string
+	{
+		$payload = self::base64url(json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+		return $payload.'.'.self::base64url(hash_hmac('sha256', $payload, $key, true));
+	}
+
+	/** The data in a token signed with $key, or null. The signature is checked before anything is decoded. */
+	private function verify(string $token, string $key): ?array
+	{
 		$parts = explode('.', $token);
 		if (count($parts) !== 2 || strlen($token) > 4096) {
 			return null;
 		}
-		$expected = self::base64url(hash_hmac('sha256', $parts[0], $this->tokenKey(), true));
-		if (!hash_equals($expected, $parts[1])) {
+		if (!hash_equals(self::base64url(hash_hmac('sha256', $parts[0], $key, true)), $parts[1])) {
 			return null;
 		}
 		$data = json_decode((string) base64_decode(strtr($parts[0], '-_', '+/'), true), true);
-		$valid = is_array($data) && is_string($data['k'] ?? null) && is_string($data['t'] ?? null)
-			&& is_int($data['s'] ?? null) && is_string($data['o'] ?? null) && is_int($data['e'] ?? null);
-		if (!$valid) {
-			return null;
-		}
+		return is_array($data) ? $data : null;
+	}
+
+	private function keyIsValid(string $key): bool
+	{
 		try {
-			Keys::check($data['k'], $this->settings['prefix']);
+			Keys::check($key, $this->settings['prefix']);
+			return true;
 		} catch (InvalidArgumentException) {
-			return null;
+			return false;
 		}
-		return $data;
 	}
 
 	/** Upload tokens are signed with a key derived from the secret key, so changing it voids them. */
 	private function tokenKey(): string
 	{
 		return hash_hmac('sha256', 'pooch_s3 upload token|'.$this->settings['bucket'], $this->settings['secret_key'], true);
+	}
+
+	/** Permanent links are signed with link_secret, so they survive changing the access keys. */
+	private function permanentKey(): string
+	{
+		if ($this->settings['link_secret'] === '') {
+			throw new StorageException("Set link_secret in \$config['s3'] to make permanent links.");
+		}
+		return hash_hmac('sha256', 'pooch_s3 permanent link|'.$this->settings['bucket'], $this->settings['link_secret'], true);
 	}
 
 	private static function base64url(string $bytes): string

@@ -259,6 +259,56 @@ final class StorageTest extends TestCase
 		self::assertSame(3, $storage->confirmUpload($data['token'], 'user-7')->size);
 	}
 
+	public function testPermanentLinks(): void
+	{
+		$secret = str_repeat('s', 32);
+		$storage = self::storage(['link_secret' => $secret]);
+		$file = $storage->put('%PDF report', 'application/pdf');
+
+		$GLOBALS['config'] = ['address' => 'https://app.example.com'];
+		require_once dirname(__DIR__).'/vendor/kevinkaske/pooch/libs/view.php';
+		$url = $storage->permanentLink($file->key, ['filename' => 'Report.pdf', 'type' => 'application/pdf', 'inline' => true]);
+		unset($GLOBALS['config']);
+		self::assertMatchesRegularExpression('#^https://app\.example\.com/files/shared/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$#', $url);
+		$token = substr($url, strrpos($url, '/') + 1);
+
+		// Each call makes a new link; all of them keep working
+		self::assertNotSame($token, $storage->permanentToken($file->key));
+		self::assertSame(['key' => $file->key, 'options' => ['filename' => 'Report.pdf', 'type' => 'application/pdf', 'inline' => true]],
+			$storage->readPermanentLink($token));
+
+		// Years later, it still opens: each time with a fresh link that expires
+		$later = self::storage(['link_secret' => $secret], time() + 5 * 365 * 86400);
+		self::assertNotNull($later->readPermanentLink($token));
+		$response = FakeS3::request('GET', $storage->openPermanentLink($token));
+		self::assertSame(200, $response['status']);
+		self::assertSame('%PDF report', $response['body']);
+		self::assertStringStartsWith('inline; filename="Report.pdf"', $response['headers']['content-disposition']);
+
+		// Changing the access keys doesn't break it; changing link_secret does
+		self::assertNotNull(self::storage(['link_secret' => $secret, 'secret_key' => 'rotated'])->readPermanentLink($token));
+		self::assertNull(self::storage(['link_secret' => str_repeat('t', 32)])->readPermanentLink($token));
+
+		// Forged, changed and upload tokens are refused
+		[$payload, $mac] = explode('.', $token);
+		$data = json_decode(base64_decode(strtr($payload, '-_', '+/')), true);
+		$data['k'] = 'files/someone/else';
+		$changed = rtrim(strtr(base64_encode(json_encode($data)), '+/', '-_'), '=').'.'.$mac;
+		$uploadToken = $storage->prepareUpload('application/pdf', 5)->token;
+		foreach (['', 'abc', 'abc.def', $changed, $uploadToken, $token.'x'] as $bad) {
+			self::assertNull($storage->readPermanentLink($bad), $bad);
+			self::assertNull($storage->openPermanentLink($bad));
+		}
+
+		// Without link_secret there are no permanent links
+		try {
+			self::storage()->permanentLink($file->key);
+			self::fail('made a permanent link without link_secret');
+		} catch (StorageException $e) {
+			self::assertStringContainsString('link_secret', $e->getMessage());
+		}
+	}
+
 	public function testVirtualHostedStyleUrls(): void
 	{
 		$link = (new Storage([

@@ -6,7 +6,7 @@ class FilesController extends ApplicationController{
 	use PoochS3\HasStorage;
 
 	//Actions that change data only answer POST, and need the CSRF token
-	public $post_only_actions = array('prepare', 'confirm', 'delete');
+	public $post_only_actions = array('prepare', 'confirm', 'delete', 'share', 'unshare');
 
 	//GET /files: your files, and a button to upload more
 	function index(){
@@ -15,7 +15,11 @@ class FilesController extends ApplicationController{
 			$this->halt(403, 'Sign in to see your files.');
 			return;
 		}
-		$this->values['files'] = $this->db->where('owner', $owner)->orderBy('id', 'desc')->get('files');
+		$files = $this->db->where('owner', $owner)->orderBy('id', 'desc')->get('files');
+		foreach($files as $i => $file){
+			$files[$i]['share_url'] = $file['share_token'] === null ? null : $this->storage()->permanentUrl($file['share_token']);
+		}
+		$this->values['files'] = $files;
 	}
 
 	//POST /files/prepare (type, size): a link the browser uploads one file to
@@ -78,6 +82,52 @@ class FilesController extends ApplicationController{
 			'filename' => $file['filename'],
 			'type' => $file['content_type'],
 			'inline' => isset($_GET['view']), //images and PDFs open in the browser; anything else downloads
+		)), true);
+	}
+
+	//POST /files/share/ID: a permanent link anyone can open, until you stop sharing
+	function share(){
+		$file = $this->ownFile();
+		if(!$file){
+			$this->notFound();
+			return;
+		}
+		if($file['share_token'] === null){
+			$this->db->where('id', $file['id'])->update('files', array(
+				'share_token' => $this->storage()->permanentToken($file['storage_key']),
+			));
+		}
+		flash('notice', 'Anyone with the link can now open '.$file['filename'].'.');
+		$this->redirect('/files');
+	}
+
+	//POST /files/unshare/ID: the permanent link stops working. Sharing again makes a new one.
+	function unshare(){
+		$file = $this->ownFile();
+		if(!$file){
+			$this->notFound();
+			return;
+		}
+		$this->db->where('id', $file['id'])->update('files', array('share_token' => null));
+		flash('notice', 'The link to '.$file['filename'].' no longer works.');
+		$this->redirect('/files');
+	}
+
+	//GET /files/shared/TOKEN: where permanent links go. No sign-in needed: the token is checked,
+	//then the file must still be shared, and the visitor gets a link that works for 5 minutes.
+	function shared(){
+		$token = (string)$this->id;
+		$shared = $this->storage()->readPermanentLink($token);
+		$file = $shared ? $this->db->where('share_token', $token)->getOne('files') : null;
+		if(!$file || $file['storage_key'] !== $shared['key']){
+			$this->notFound();
+			return;
+		}
+		header('Cache-Control: no-store');
+		$this->redirect($this->storage()->link($file['storage_key'], array(
+			'filename' => $file['filename'],
+			'type' => $file['content_type'],
+			'inline' => true, //images and PDFs open in the browser; anything else downloads
 		)), true);
 	}
 

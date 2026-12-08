@@ -10,6 +10,9 @@ What changed in each release of pooch_s3.
   a file.
 - Browser uploads with `prepareUpload()` and `confirmUpload()`: a link for one file, of an approved size and type, at a
   new random key, and a signed token tied to the uploading user.
+- Permanent links: `permanentLink()` makes a link on your app that never expires, signed with `link_secret`.
+  `openPermanentLink()` and `readPermanentLink()` check it and give a fresh expiring link, so the bucket stays
+  private and the app can stop sharing a file at any time.
 - `get()`, `info()`, `exists()` and `delete()`, limited to keys under the configured prefix.
 - `PoochS3\HasStorage` for controllers, and an example files page in `setup/`: controller, migration, view and upload
-  script.
+  script, with sharing through permanent links that can be stopped.

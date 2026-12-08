@@ -41,6 +41,10 @@ final class Settings
 		'allowed_types' => ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'],
 		// Seconds to wait for the storage service on server-side requests.
 		'timeout' => 120,
+		// Signs permanent links. At least 32 characters; changing it breaks every permanent link.
+		'link_secret' => '',
+		// The app's path for permanent links: permanentUrl() returns <address><path>/<token>.
+		'permanent_path' => '/files/shared',
 	];
 
 	/** @return array<string,mixed> */
@@ -56,7 +60,7 @@ final class Settings
 	public static function normalize(array $s3): array
 	{
 		$settings = array_merge(self::DEFAULTS, $s3);
-		foreach (['endpoint', 'region', 'bucket', 'access_key', 'secret_key', 'prefix'] as $name) {
+		foreach (['endpoint', 'region', 'bucket', 'access_key', 'secret_key', 'prefix', 'link_secret', 'permanent_path'] as $name) {
 			$settings[$name] = trim((string) ($settings[$name] ?? ''));
 		}
 		$settings['endpoint'] = self::endpoint($settings['endpoint']);
@@ -75,6 +79,13 @@ final class Settings
 		}
 		if (preg_match('#(^|/)\.\.?/#', $settings['prefix'])) {
 			throw new InvalidArgumentException('s3 prefix can\'t contain . or .. folders.');
+		}
+
+		if ($settings['link_secret'] !== '' && strlen($settings['link_secret']) < 32) {
+			throw new InvalidArgumentException("s3 link_secret must be at least 32 characters. Make one with php -r 'echo bin2hex(random_bytes(32));'");
+		}
+		if (!preg_match('#^(/[A-Za-z0-9_-]+)+$#', $settings['permanent_path'])) {
+			throw new InvalidArgumentException("s3 permanent_path must be a path such as '/files/shared'.");
 		}
 
 		$settings['link_ttl'] = self::integer($settings, 'link_ttl', 1, Signer::MAX_EXPIRES);

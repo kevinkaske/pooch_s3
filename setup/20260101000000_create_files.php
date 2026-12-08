@@ -17,7 +17,10 @@ final class CreateFiles extends AbstractMigration
 			->addColumn('content_type', 'string', ['limit' => 255])
 			->addColumn('size', 'biginteger', ['signed' => false])
 			->addColumn('created_at', 'datetime')
+			//The permanent link's token while the file is shared, or null
+			->addColumn('share_token', 'string', ['limit' => 255, 'null' => true])
 			->addIndex(['storage_key'], ['unique' => true])
+			->addIndex(['share_token'], ['unique' => true])
 			->addIndex(['owner'])
 			->create();
 	}
