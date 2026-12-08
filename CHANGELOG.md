@@ -3,7 +3,8 @@
 What changed in each release of pooch_s3.
 
 ## Unreleased
-Nothing yet.
+### Changed
+- On Packagist: install with `composer require kevinkaske/pooch_s3`, with no repository to add first.
 
 ## [0.1.0] - 2026-12-07
 The first release.

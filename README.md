@@ -27,14 +27,6 @@ Requires PHP 8.3+ with the curl extension, and Pooch 1.5+.
 
 ## Install
 
-Until the package is on Packagist, add the repository to your app's `composer.json`, then require it:
-
-```json
-"repositories": [
-	{ "type": "vcs", "url": "https://github.com/kevinkaske/pooch_s3" }
-]
-```
-
 ```shell
 composer require kevinkaske/pooch_s3
 ```
