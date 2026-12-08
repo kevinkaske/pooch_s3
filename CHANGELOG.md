@@ -3,6 +3,11 @@
 What changed in each release of pooch_s3.
 
 ## Unreleased
+Nothing yet.
+
+## [0.1.0] - 2026-12-07
+The first release.
+
 ### Added
 - Private file storage in Cloudflare R2 or Amazon S3, signed with AWS Signature Version 4 (no SDK).
 - `link()`: download links that expire, as attachments unless the file is an image, PDF, audio or video type.
@@ -16,3 +21,5 @@ What changed in each release of pooch_s3.
 - `get()`, `info()`, `exists()` and `delete()`, limited to keys under the configured prefix.
 - `PoochS3\HasStorage` for controllers, and an example files page in `setup/`: controller, migration, view and upload
   script, with sharing through permanent links that can be stopped.
+
+[0.1.0]: https://github.com/kevinkaske/pooch_s3/releases/tag/v0.1.0
