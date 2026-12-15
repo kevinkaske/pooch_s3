@@ -2,7 +2,7 @@
 
 What changed in each release of pooch_s3.
 
-## Unreleased
+## [0.2.0] - 2026-12-14
 ### Changed
 - On Packagist: install with `composer require kevinkaske/pooch_s3`, with no repository to add first.
 - Needs Pooch 1.6 or later, which added `basePath()` and redirects that work for an app served from a folder.
@@ -35,4 +35,5 @@ The first release.
 - `PoochS3\HasStorage` for controllers, and an example files page in `setup/`: controller, migration, view and upload
   script, with sharing through permanent links that can be stopped.
 
+[0.2.0]: https://github.com/kevinkaske/pooch_s3/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/kevinkaske/pooch_s3/releases/tag/v0.1.0
