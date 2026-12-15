@@ -5,6 +5,18 @@ What changed in each release of pooch_s3.
 ## Unreleased
 ### Changed
 - On Packagist: install with `composer require kevinkaske/pooch_s3`, with no repository to add first.
+- Needs Pooch 1.6 or later, which added `basePath()` and redirects that work for an app served from a folder.
+- `prefix` can be at most 200 characters. A longer one is refused when the settings are read.
+
+### Fixed
+- The example files page works in an app served from a folder (`$config['controller_indent']`): its upload addresses,
+  links, forms and script include the folder. If you copied `setup/views/files/index.php`, copy it again, or put
+  `<?php echo h(basePath()); ?>` in front of each address.
+- With a `prefix` longer than 91 characters, sharing a file failed because the link's token didn't fit the example
+  table's `share_token` column. The column in `setup/` now holds 512 characters. If you already ran that migration and
+  use a prefix that long, widen the column in a new one:
+  `$this->table('files')->changeColumn('share_token', 'string', ['limit' => 512, 'null' => true])->update();`
+- A very long `prefix` was accepted, then `prepareUpload()` approved uploads to keys too long for the library to use.
 
 ## [0.1.0] - 2026-12-07
 The first release.

@@ -9,6 +9,7 @@ use PoochS3\ContentType;
 use PoochS3\Disposition;
 use PoochS3\Keys;
 use PoochS3\Settings;
+use PoochS3\Storage;
 
 final class HelpersTest extends TestCase
 {
@@ -43,6 +44,7 @@ final class HelpersTest extends TestCase
 			['prefix' => 'files'],
 			['prefix' => '../files/'],
 			['prefix' => 'a/./b/'],
+			['prefix' => str_repeat('x', 200).'/'],                        // 201 characters
 			['link_ttl' => 0],
 			['link_ttl' => 604801],
 			['link_ttl' => '5 minutes'],
@@ -64,6 +66,21 @@ final class HelpersTest extends TestCase
 		}
 		self::assertSame('http://127.0.0.1:9000', Settings::normalize(['endpoint' => 'http://127.0.0.1:9000'] + self::VALID)['endpoint']);
 		self::assertSame('', Settings::normalize(['prefix' => ''] + self::VALID)['prefix']);
+	}
+
+	public function testTheLongestPrefixFitsTheSetupTable(): void
+	{
+		$prefix = str_repeat('x', 199).'/';
+		$storage = new Storage(['prefix' => $prefix, 'link_secret' => str_repeat('s', 32)] + self::VALID);
+		$key = $storage->prepareUpload('image/png', 123)->key;
+		$token = $storage->permanentToken($key);
+		self::assertSame($key, $storage->readPermanentLink($token)['key']);
+
+		$migration = file_get_contents(dirname(__DIR__).'/setup/20260101000000_create_files.php');
+		foreach (['storage_key' => $key, 'share_token' => $token] as $column => $value) {
+			self::assertSame(1, preg_match("/addColumn\\('{$column}', 'string', \\['limit' => (\\d+)/", $migration, $match));
+			self::assertLessThanOrEqual((int) $match[1], strlen($value), $column);
+		}
 	}
 
 	public function testKeys(): void

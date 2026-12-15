@@ -16,7 +16,7 @@ Private file storage for [Pooch](https://github.com/kevinkaske/pooch) apps, in a
 - No SDK: requests are signed with AWS Signature Version 4 in a few hundred lines, checked against Amazon's published
   examples.
 
-Requires PHP 8.3+ with the curl extension, and Pooch 1.5+.
+Requires PHP 8.3+ with the curl extension, and Pooch 1.6+.
 
 ## Contents
 - [Install](#install)
@@ -113,7 +113,7 @@ All settings, with their defaults:
 | `endpoint`, `bucket`, `access_key`, `secret_key` | `''` | Required. The endpoint must use `https://`. |
 | `region` | `auto` | `auto` for R2; the bucket's region for S3. |
 | `path_style` | `true` | Address files as `endpoint/bucket/key`. `false` uses `bucket.endpoint/key`. |
-| `prefix` | `files/` | Folder every key starts with. The library refuses keys outside it. |
+| `prefix` | `files/` | Folder every key starts with. The library refuses keys outside it. At most 200 characters. |
 | `link_ttl` | `300` | Seconds a download link lasts. At most 604800 (7 days). |
 | `upload_ttl` | `900` | Seconds an upload link lasts. |
 | `max_upload_bytes` | `10485760` (10 MB) | Largest browser upload. At most 5 GiB. |

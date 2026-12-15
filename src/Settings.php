@@ -23,6 +23,9 @@ final class Settings
 	/** The largest file one PUT request can upload to S3 or R2: 5 GiB. */
 	public const MAX_UPLOAD_BYTES = 5368709120;
 
+	/** The longest prefix. New keys add 40 characters, so they fit the 255-character storage_key column in setup/. */
+	public const MAX_PREFIX_LENGTH = 200;
+
 	private const DEFAULTS = [
 		'endpoint' => '',
 		'region' => 'auto',
@@ -76,6 +79,9 @@ final class Settings
 		}
 		if ($settings['prefix'] !== '' && !preg_match('#^([A-Za-z0-9._-]+/)+$#', $settings['prefix'])) {
 			throw new InvalidArgumentException("s3 prefix must be empty or folder names ending in a slash, such as 'files/'.");
+		}
+		if (strlen($settings['prefix']) > self::MAX_PREFIX_LENGTH) {
+			throw new InvalidArgumentException('s3 prefix can be at most '.self::MAX_PREFIX_LENGTH.' characters.');
 		}
 		if (preg_match('#(^|/)\.\.?/#', $settings['prefix'])) {
 			throw new InvalidArgumentException('s3 prefix can\'t contain . or .. folders.');
